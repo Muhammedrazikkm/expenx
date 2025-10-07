@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Shop Management System</title>
+    
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <style>
+        /* --- General & Reset --- */
+        :root {
+            --primary-color: #3498db;
+            --secondary-color: #2c3e50;
+            --danger-color: #e74c3c;
+            --success-color: #2ecc71;
+            --light-bg: #f4f7fa;
+            --white: #ffffff;
+            --dark-text: #333;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            margin: 0;
+            background-color: var(--light-bg);
+            color: var(--dark-text);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+        }
+        
+        button {
+            cursor: pointer;
+            padding: 10px 15px;
+            border: none;
+            border-radius: 5px;
+            color: var(--white);
+            font-weight: bold;
+        }
+
+        .btn-primary { background-color: var(--primary-color); }
+        .btn-danger { background-color: var(--danger-color); }
+
+        /* --- Page Containers --- */
+        .page {
+            display: none; /* Hide all pages by default */
+        }
+        .page.active {
+            display: block; /* Show only the active page */
+        }
+
+        /* --- Login Page --- */
+        #login-page {
+            width: 100%;
+        }
+        .login-container {
+            max-width: 400px;
+            margin: 0 auto;
+            padding: 2rem;
+            background: var(--white);
+            border-radius: 8px;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
+        }
+        .login-container h2 {
+            text-align: center;
+            color: var(--secondary-color);
+        }
+        .form-group {
+            margin-bottom: 1rem;
+        }
+        .form-group label {
+            display: block;
+            margin-bottom: 5px;
+        }
+        .form-group input {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ccc;
+            border-radius: 5px;
+            box-sizing: border-box;
+        }
+        #login-form button {
+            width: 100%;
+            background-color: var(--primary-color);
+        }
+        .error-message {
+            color: var(--danger-color);
+            text-align: center;
+            margin-top: 1rem;
+            height: 20px;
+        }
+
+        /* --- Main App Layout --- */
+        #app-page {
+            width: 100%;
+            height: 100vh;
+        }
+        .app-container {
+            display: flex;
+            height: 100%;
+        }
+        .sidebar {
+            width: 220px;
+            background: var(--secondary-color);
+            color: #ecf0f1;
+            padding: 1rem;
+            display: flex;
+            flex-direction: column;
+        }
+        .sidebar h3 {
+            text-align: center;
+            border-bottom: 1px solid #3e5165;
+            padding-bottom: 1rem;
+        }
+        .sidebar ul {
+            list-style-type: none;
+            padding: 0;
+            flex-grow: 1;
+        }
+        .sidebar ul li a {
+            display: block;
+            color: #ecf0f1;
+            text-decoration: none;
+            padding: 12px 15px;
+            border-radius: 4px;
+            margin-bottom: 5px;
+            cursor: pointer;
+        }
+        .sidebar ul li a.active, .sidebar ul li a:hover {
+            background: var(--primary-color);
+        }
+
+        .main-content {
+            flex-grow: 1;
+            padding: 2rem;
+            overflow-y: auto;
+        }
+
+        /* --- Dashboard Content --- */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 1.5rem;
+            margin-bottom: 2rem;
+        }
+        .stat-card {
+            background: var(--white);
+            padding: 1.5rem;
+            border-radius: 8px;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.05);
+        }
+        .stat-card h4 {
+            margin-top: 0;
+            color: var(--primary-color);
+        }
+        .stat-card p {
+            font-size: 2rem;
+            font-weight: bold;
+            margin-bottom: 0;
+        }
+        
+        /* --- Products Content --- */
+        .table-container {
+            background: var(--white);
+            padding: 1.5rem;
+            border-radius: 8px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        th, td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid #ddd;
+        }
+        th {
+            background-color: var(--light-bg);
+        }
+
+        /* --- Generic Modal --- */
+        .modal {
+            display: none;
+            position: fixed;
+            z-index: 1000;
+            left: 0; top: 0;
+            width: 100%; height: 100%;
+            background-color: rgba(0,0,0,0.5);
+            justify-content: center;
+            align-items: center;
+        }
+        .modal-content {
+            background: var(--white);
+            padding: 2rem;
+            border-radius: 8px;
+            width: 90%;
+            max-width: 500px;
+        }
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .close-button {
+            cursor: pointer;
+            font-size: 1.5rem;
+            border: none;
+            background: none;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="login-page" class="page active">
+        <div class="login-container">
+            <h2>Shop Management System</h2>
+            <form id="login-form">
+                <div class="form-group">
+                    <label for="email">Email</label>
+                    <input type="email" id="email" required>
+                </div>
+                <div class="form-group">
+                    <label for="password">Password</label>
+                    <input type="password" id="password" required>
+                </div>
+                <button type="submit" class="btn-primary">Login</button>
+                <p id="error-message" class="error-message"></p>
+            </form>
+        </div>
+    </div>
+
+    <div id="app-page" class="page">
+        <div class="app-container">
+            <nav class="sidebar">
+                <h3>Menu</h3>
+                <ul id="nav-links">
+                    <li><a data-target="dashboard-content" class="active">Dashboard</a></li>
+                    <li><a data-target="products-content">Products</a></li>
+                    <li><a data-target="customers-content">Customers</a></li>
+                    <li><a data-target="sales-content">Sales</a></li>
+                </ul>
+                <button id="logout-btn" class="btn-danger">Logout</button>
+            </nav>
+
+            <main class="main-content">
+                <div id="dashboard-content" class="content-section active">
+                    <h1>Dashboard</h1>
+                    <div class="stats-grid">
+                        <div class="stat-card">
+                            <h4>Total Customers</h4>
+                            <p id="total-customers">0</p>
+                        </div>
+                        <div class="stat-card">
+                            <h4>Outstanding Receivables</h4>
+                            <p id="total-receivables">₹0</p>
+                        </div>
+                        <div class="stat-card">
+                            <h4>Today's Sales</h4>
+                            <p id="daily-sales">₹0</p>
+                        </div>
+                        <div class="stat-card">
+                            <h4>Low Stock Products</h4>
+                            <p id="low-stock-count">0</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="products-content" class="content-section" style="display: none;">
+                    <h1>Products</h1>
+                    <button id="add-product-btn" class="btn-primary" style="margin-bottom: 1rem;">Add New Product</button>
+                    <div class="table-container">
+                        <table id="products-table">
+                            <thead>
+                                <tr>
+                                    <th>Name</th>
+                                    <th>Stock</th>
+                                    <th>Unit</th>
+                                    <th>Retail Price</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div id="customers-content" class="content-section" style="display: none;">
+                    <h1>Customers</h1>
+                    <p>Customer management interface coming soon.</p>
+                </div>
+                 <div id="sales-content" class="content-section" style="display: none;">
+                    <h1>New Sale</h1>
+                    <p>Sales interface coming soon.</p>
+                </div>
+            </main>
+        </div>
+    </div>
+
+    <div id="product-modal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 id="modal-title">Add Product</h2>
+                <button class="close-button">&times;</button>
+            </div>
+            <form id="product-form">
+                <input type="hidden" id="product-id">
+                <div class="form-group">
+                    <label for="product-name">Product Name</label>
+                    <input type="text" id="product-name" required>
+                </div>
+                <div class="form-group">
+                    <label for="product-stock">Stock</label>
+                    <input type="number" id="product-stock" required>
+                </div>
+                <div class="form-group">
+                    <label for="product-unit">Unit (e.g., kg, pcs)</label>
+                    <input type="text" id="product-unit">
+                </div>
+                <div class="form-group">
+                    <label for="product-retail-price">Retail Price (₹)</label>
+                    <input type="number" step="0.01" id="product-retail-price" required>
+                </div>
+                <button type="submit" class="btn-primary">Save Product</button>
+            </form>
+        </div>
+    </div>
+
+
+    <script>
+       document.addEventListener('DOMContentLoaded', () => {
+
+        // ======== SUPABASE INITIALIZATION ========
+        const supabaseUrl = "https://khhtxhfrrvsstmzqmuvs.supabase.co";
+        const supabaseKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtoaHR4aGZycnZzc3RtenFtdXZzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTk3NDE2ODMsImV4cCI6MjA3NTMxNzY4M30.mCKyPBLh8v1p-mi9eQLF0uYduo1wufkDKPuckRG4q7A";
+        const supabase = self.supabase.createClient(supabaseUrl, supabaseKey);
+
+        // ======== DOM ELEMENTS ========
+        const loginPage = document.getElementById('login-page');
+        const appPage = document.getElementById('app-page');
+        const loginForm = document.getElementById('login-form');
+        const logoutBtn = document.getElementById('logout-btn');
+        const errorMessage = document.getElementById('error-message');
+        const navLinks = document.getElementById('nav-links');
+        const contentSections = document.querySelectorAll('.content-section');
+        const productsTableBody = document.querySelector('#products-table tbody');
+
+        // Product Modal Elements
+        const productModal = document.getElementById('product-modal');
+        const addProductBtn = document.getElementById('add-product-btn');
+        const productForm = document.getElementById('product-form');
+        const modalTitle = document.getElementById('modal-title');
+        const closeButton = productModal.querySelector('.close-button');
+
+
+        // ======== APP STATE & ROUTING ========
+
+        // Simple content switcher
+        navLinks.addEventListener('click', (e) => {
+            if (e.target.tagName === 'A') {
+                const targetId = e.target.getAttribute('data-target');
+                
+                // Update active link
+                navLinks.querySelectorAll('a').forEach(a => a.classList.remove('active'));
+                e.target.classList.add('active');
+
+                // Show target content
+                contentSections.forEach(section => {
+                    section.style.display = section.id === targetId ? 'block' : 'none';
+                });
+
+                // Load content for the new section
+                if (targetId === 'products-content') {
+                    loadProducts();
+                } else if (targetId === 'dashboard-content') {
+                    loadDashboardStats();
+                }
+            }
+        });
+
+        // Function to switch between Login and App pages
+        const showPage = (pageId) => {
+            document.querySelectorAll('.page').forEach(page => page.classList.remove('active'));
+            document.getElementById(pageId).classList.add('active');
+        };
+
+        // ======== AUTHENTICATION ========
+
+        // Check session on initial load
+        const checkSession = async () => {
+            const { data: { session } } = await supabase.auth.getSession();
+            if (session) {
+                showPage('app-page');
+                loadDashboardStats(); // Load initial data
+            } else {
+                showPage('login-page');
+            }
+        };
+        
+        // Handle Login
+        loginForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const email = document.getElementById('email').value;
+            const password = document.getElementById('password').value;
+            errorMessage.textContent = '';
+
+            const { error } = await supabase.auth.signInWithPassword({ email, password });
+
+            if (error) {
+                errorMessage.textContent = 'Error: ' + error.message;
+            } else {
+                showPage('app-page');
+                loadDashboardStats();
+            }
+        });
+
+        // Handle Logout
+        logoutBtn.addEventListener('click', async () => {
+            await supabase.auth.signOut();
+            showPage('login-page');
+        });
+
+
+        // ======== DASHBOARD ========
+        async function loadDashboardStats() {
+            // Get Total Customers
+            const { count: customerCount } = await supabase.from('shop_customers').select('*', { count: 'exact', head: true });
+            document.getElementById('total-customers').textContent = customerCount || 0;
+
+            // Get Total Receivables
+            const { data: customersData } = await supabase.from('shop_customers').select('outstanding_balance');
+            if (customersData) {
+                const totalReceivables = customersData.reduce((acc, c) => acc + parseFloat(c.outstanding_balance || 0), 0);
+                document.getElementById('total-receivables').textContent = `₹${totalReceivables.toFixed(2)}`;
+            }
+
+            // Get Low Stock Products
+            const { count: lowStockCount } = await supabase.from('shop_products').select('*', { count: 'exact', head: true }).lt('stock', 10);
+            document.getElementById('low-stock-count').textContent = lowStockCount || 0;
+            
+            // You can add more stats like daily sales here...
+        }
+
+
+        // ======== PRODUCTS ========
+        async function loadProducts() {
+            const { data: products, error } = await supabase
+                .from('shop_products')
+                .select('*')
+                .order('name', { ascending: true });
+
+            if (error) {
+                console.error('Error fetching products:', error);
+                return;
+            }
+
+            productsTableBody.innerHTML = ''; // Clear existing table
+            products.forEach(product => {
+                const row = `
+                    <tr>
+                        <td>${product.name}</td>
+                        <td>${product.stock}</td>
+                        <td>${product.unit}</td>
+                        <td>₹${product.retail_price}</td>
+                        <td>
+                            <button class="btn-primary" onclick="handleEditProduct(${product.id})">Edit</button>
+                            <button class="btn-danger" onclick="handleDeleteProduct(${product.id}, '${product.name}')">Delete</button>
+                        </td>
+                    </tr>
+                `;
+                productsTableBody.innerHTML += row;
+            });
+        }
+
+        // Product Modal Logic
+        const openModal = () => productModal.style.display = 'flex';
+        const closeModal = () => {
+            productModal.style.display = 'none';
+            productForm.reset();
+            document.getElementById('product-id').value = '';
+        };
+
+        addProductBtn.addEventListener('click', () => {
+            modalTitle.textContent = 'Add New Product';
+            openModal();
+        });
+        closeButton.addEventListener('click', closeModal);
+        window.addEventListener('click', (e) => {
+            if (e.target === productModal) closeModal();
+        });
+
+        // Handle Product Form Submit (Create/Update)
+        productForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const productId = document.getElementById('product-id').value;
+            const productData = {
+                name: document.getElementById('product-name').value,
+                stock: parseInt(document.getElementById('product-stock').value),
+                unit: document.getElementById('product-unit').value,
+                retail_price: parseFloat(document.getElementById('product-retail-price').value),
+            };
+
+            let error;
+            if (productId) {
+                // Update existing product
+                const { error: updateError } = await supabase
+                    .from('shop_products')
+                    .update(productData)
+                    .eq('id', productId);
+                error = updateError;
+            } else {
+                // Create new product
+                const { error: insertError } = await supabase
+                    .from('shop_products')
+                    .insert([productData]);
+                error = insertError;
+            }
+
+            if (error) {
+                alert('Error saving product: ' + error.message);
+            } else {
+                closeModal();
+                loadProducts(); // Refresh the product list
+            }
+        });
+        
+        // Edit a product
+        window.handleEditProduct = async (id) => {
+            const { data: product, error } = await supabase
+                .from('shop_products')
+                .select('*')
+                .eq('id', id)
+                .single();
+            
+            if (error) {
+                alert('Error fetching product details: ' + error.message);
+                return;
+            }
+
+            modalTitle.textContent = 'Edit Product';
+            document.getElementById('product-id').value = product.id;
+            document.getElementById('product-name').value = product.name;
+            document.getElementById('product-stock').value = product.stock;
+            document.getElementById('product-unit').value = product.unit;
+            document.getElementById('product-retail-price').value = product.retail_price;
+            openModal();
+        };
+
+        // Delete a product
+        window.handleDeleteProduct = async (id, name) => {
+            if (confirm(`Are you sure you want to delete "${name}"?`)) {
+                const { error } = await supabase
+                    .from('shop_products')
+                    .delete()
+                    .eq('id', id);
+                
+                if (error) {
+                    alert('Error deleting product: ' + error.message);
+                } else {
+                    loadProducts(); // Refresh list
+                }
+            }
+        };
+        
+        // ======== INITIALIZATION ========
+        checkSession();
+    });
+    </script>
+
+</body>
+</html>

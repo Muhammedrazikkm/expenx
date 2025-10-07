@@ -1,0 +1,806 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Expenxer - Personal Expense Tracker</title>
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Supabase Client Library -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <!-- Chart.js for data visualization -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- html2pdf.js for PDF generation -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    
+    <style>
+        /* Custom styles for a cleaner look */
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f0f2f5;
+        }
+        /* Custom class to hide elements */
+        .hidden {
+            display: none !important;
+        }
+        /* Style for active navigation link */
+        .nav-link.active {
+            background-color: #4f46e5;
+            color: white;
+        }
+        /* Styling for the toast notifications */
+        #toast {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            padding: 12px 24px;
+            border-radius: 8px;
+            color: white;
+            z-index: 1000;
+            opacity: 0;
+            transition: opacity 0.3s, bottom 0.3s;
+        }
+        #toast.show {
+            opacity: 1;
+            bottom: 30px;
+        }
+        #toast.success { background-color: #22c55e; }
+        #toast.error { background-color: #ef4444; }
+
+        /* Styling for the loader */
+        #loader {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0,0,0,0.5);
+            z-index: 2000;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        #loader .spinner {
+            border: 8px solid #f3f3f3;
+            border-top: 8px solid #4f46e5;
+            border-radius: 50%;
+            width: 60px;
+            height: 60px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        /* Styles applied only during PDF export to prevent content cutoff */
+        .pdf-export h4, .pdf-export li, .pdf-export span, .pdf-export p, .pdf-export h3 {
+            font-size: 0.8rem !important;
+        }
+        .pdf-export .flex {
+            flex-wrap: wrap;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800">
+
+    <!-- Loader Element -->
+    <div id="loader" class="hidden">
+        <div class="spinner"></div>
+    </div>
+
+    <!-- Toast Notification Element -->
+    <div id="toast"></div>
+
+    <!-- Main Application Container -->
+    <div id="app-container" class="hidden min-h-screen">
+        <header class="bg-white shadow-md">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                <div class="flex justify-between items-center py-4">
+                    <h1 class="text-2xl font-bold text-indigo-600">Expenxer</h1>
+                    <div class="flex items-center space-x-4">
+                        <span id="user-email" class="text-sm text-gray-600 hidden md:block"></span>
+                        <button id="logout-button" class="bg-red-500 hover:bg-red-600 text-white font-bold py-2 px-4 rounded-lg transition duration-300">Logout</button>
+                    </div>
+                </div>
+            </div>
+        </header>
+        
+        <nav class="bg-gray-800 text-white shadow-lg">
+            <div class="max-w-7xl mx-auto px-2 sm:px-6 lg:px-8">
+                <div class="flex items-center justify-center h-16">
+                    <div class="flex space-x-2 sm:space-x-4">
+                        <button data-screen="dashboard-screen" class="nav-link px-3 py-2 rounded-md text-sm font-medium transition duration-300">Dashboard</button>
+                        <button data-screen="add-expense-screen" class="nav-link px-3 py-2 rounded-md text-sm font-medium transition duration-300">Add Expense</button>
+                        <button data-screen="review-screen" class="nav-link px-3 py-2 rounded-md text-sm font-medium transition duration-300">Review</button>
+                        <button data-screen="reports-screen" class="nav-link px-3 py-2 rounded-md text-sm font-medium transition duration-300">Reports</button>
+                    </div>
+                </div>
+            </div>
+        </nav>
+
+        <main id="main-content" class="max-w-7xl mx-auto py-6 sm:px-6 lg:px-8">
+            <!-- Dashboard Screen -->
+            <section id="dashboard-screen" class="app-screen p-4">
+                <h2 class="text-3xl font-bold mb-6 text-gray-700">Dashboard</h2>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <div class="bg-white p-6 rounded-xl shadow-md">
+                        <h3 class="text-lg font-semibold text-gray-500">Total Spend (This Month)</h3>
+                        <p id="total-spend" class="text-4xl font-bold text-indigo-600 mt-2">0.00</p>
+                    </div>
+                    <div class="bg-white p-6 rounded-xl shadow-md">
+                        <h3 class="text-lg font-semibold text-gray-500">Transactions (This Month)</h3>
+                        <p id="transaction-count" class="text-4xl font-bold text-indigo-600 mt-2">0</p>
+                    </div>
+                    <div class="bg-white p-6 rounded-xl shadow-md">
+                        <h3 class="text-lg font-semibold text-gray-500">Top Category (This Month)</h3>
+                        <p id="top-category" class="text-4xl font-bold text-indigo-600 mt-2">-</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Add Expense Screen -->
+            <section id="add-expense-screen" class="app-screen hidden p-4">
+                <div class="max-w-xl mx-auto bg-white p-8 rounded-xl shadow-md">
+                    <h2 class="text-3xl font-bold mb-6 text-gray-700 text-center">Add New Expense</h2>
+                    <form id="add-expense-form">
+                        <div class="mb-4">
+                            <label for="category" class="block text-gray-700 text-sm font-bold mb-2">Category</label>
+                            <select id="category" name="category" class="shadow appearance-none border rounded-lg w-full py-3 px-4 text-gray-700 leading-tight focus:outline-none focus:ring-2 focus:ring-indigo-500" required>
+                                <option value="grocery">Grocery</option>
+                                <option value="food">Food</option>
+                                <option value="home">Home</option>
+                                <option value="needs">Needs</option>
+                                <option value="private needs">Private Needs</option>
+                                <option value="given loan">Given Loan</option>
+                                <option value="others">Others</option>
+                            </select>
+                        </div>
+                        <div class="mb-4">
+                            <label for="amount" class="block text-gray-700 text-sm font-bold mb-2">Amount</label>
+                            <input type="number" id="amount" name="amount" step="0.01" min="0" class="shadow appearance-none border rounded-lg w-full py-3 px-4 text-gray-700 leading-tight focus:outline-none focus:ring-2 focus:ring-indigo-500" required placeholder="0.00">
+                        </div>
+                        <div class="mb-4">
+                            <label for="date" class="block text-gray-700 text-sm font-bold mb-2">Date</label>
+                            <input type="date" id="date" name="date" class="shadow appearance-none border rounded-lg w-full py-3 px-4 text-gray-700 leading-tight focus:outline-none focus:ring-2 focus:ring-indigo-500" required>
+                        </div>
+                        <div class="mb-6">
+                            <label for="description" class="block text-gray-700 text-sm font-bold mb-2">Description (Optional)</label>
+                            <textarea id="description" name="description" rows="3" class="shadow appearance-none border rounded-lg w-full py-3 px-4 text-gray-700 leading-tight focus:outline-none focus:ring-2 focus:ring-indigo-500" placeholder="e.g., Weekly groceries from Walmart"></textarea>
+                        </div>
+                        <div class="flex items-center justify-center">
+                            <button type="submit" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-6 rounded-lg focus:outline-none focus:shadow-outline transition duration-300 w-full">Add Expense</button>
+                        </div>
+                    </form>
+                </div>
+            </section>
+
+            <!-- Review Screen -->
+            <section id="review-screen" class="app-screen hidden p-4">
+                 <h2 class="text-3xl font-bold mb-6 text-gray-700">Analytics Review</h2>
+                 
+                 <!-- Month Navigation -->
+                 <div class="bg-white p-4 rounded-xl shadow-md mb-6 flex justify-between items-center">
+                     <button id="prev-month-btn" class="bg-gray-200 hover:bg-gray-300 text-gray-800 font-bold py-2 px-4 rounded-lg transition duration-300">&lt; Prev</button>
+                     <h3 id="current-month-year" class="text-xl font-semibold text-center"></h3>
+                     <button id="next-month-btn" class="bg-gray-200 hover:bg-gray-300 text-gray-800 font-bold py-2 px-4 rounded-lg transition duration-300">Next &gt;</button>
+                 </div>
+
+                 <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                     <div class="bg-white p-6 rounded-xl shadow-md">
+                         <h3 class="text-xl font-semibold text-center mb-4">Expenses by Category</h3>
+                         <div class="relative h-80 md:h-96">
+                            <canvas id="category-pie-chart"></canvas>
+                         </div>
+                     </div>
+                     <div class="bg-white p-6 rounded-xl shadow-md">
+                         <h3 class="text-xl font-semibold text-center mb-4">Daily Expense Trend</h3>
+                         <div class="relative h-80 md:h-96">
+                            <canvas id="daily-trend-line-chart"></canvas>
+                         </div>
+                     </div>
+                 </div>
+            </section>
+
+            <!-- Reports Screen -->
+            <section id="reports-screen" class="app-screen hidden p-4">
+                <h2 class="text-3xl font-bold mb-6 text-gray-700">Generate Reports</h2>
+                <div class="bg-white p-6 rounded-xl shadow-md mb-6">
+                    <div class="flex flex-col sm:flex-row items-center gap-4">
+                        <div class="w-full">
+                            <label for="from-date" class="block text-gray-700 text-sm font-bold mb-2">From Date</label>
+                            <input type="date" id="from-date" class="shadow appearance-none border rounded-lg w-full py-2 px-3 text-gray-700 leading-tight focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        </div>
+                        <div class="w-full">
+                            <label for="to-date" class="block text-gray-700 text-sm font-bold mb-2">To Date</label>
+                            <input type="date" id="to-date" class="shadow appearance-none border rounded-lg w-full py-2 px-3 text-gray-700 leading-tight focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        </div>
+                        <button id="filter-report-btn" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-6 rounded-lg w-full sm:w-auto mt-4 sm:mt-7">Filter</button>
+                    </div>
+                </div>
+
+                <div id="report-output-container" class="bg-white p-6 rounded-xl shadow-md">
+                    <div class="flex justify-between items-center mb-4">
+                        <h3 class="text-xl font-semibold">Filtered Report</h3>
+                        <div class="flex items-center gap-2">
+                            <button id="download-csv-btn" class="bg-blue-500 hover:bg-blue-600 text-white font-bold py-2 px-4 rounded-lg hidden">Download CSV</button>
+                            <button id="download-pdf-btn" class="bg-green-500 hover:bg-green-600 text-white font-bold py-2 px-4 rounded-lg hidden">Download PDF</button>
+                        </div>
+                    </div>
+                    <div id="report-content">
+                        <p class="text-gray-500 text-center">Select a date range and click "Filter" to see your report.</p>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- Authentication Container -->
+    <div id="auth-container" class="min-h-screen flex items-center justify-center bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
+        <div class="max-w-md w-full space-y-8">
+            <!-- Login Screen -->
+            <div id="login-screen">
+                <div>
+                    <h2 class="mt-6 text-center text-3xl font-extrabold text-gray-900">Sign in to your account</h2>
+                </div>
+                <form id="login-form" class="mt-8 space-y-6">
+                    <div class="rounded-md shadow-sm -space-y-px">
+                        <div>
+                            <input id="login-email" name="email" type="email" autocomplete="email" required class="appearance-none rounded-none relative block w-full px-3 py-3 border border-gray-300 placeholder-gray-500 text-gray-900 rounded-t-md focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 focus:z-10 sm:text-sm" placeholder="Email address">
+                        </div>
+                        <div>
+                            <input id="login-password" name="password" type="password" autocomplete="current-password" required class="appearance-none rounded-none relative block w-full px-3 py-3 border border-gray-300 placeholder-gray-500 text-gray-900 rounded-b-md focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 focus:z-10 sm:text-sm" placeholder="Password">
+                        </div>
+                    </div>
+                    <div>
+                        <button type="submit" class="group relative w-full flex justify-center py-3 px-4 border border-transparent text-sm font-medium rounded-md text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500">Sign in</button>
+                    </div>
+                </form>
+                <p class="mt-2 text-center text-sm text-gray-600">
+                    Don't have an account? <a href="#" id="show-signup" class="font-medium text-indigo-600 hover:text-indigo-500">Sign up</a>
+                </p>
+            </div>
+            <!-- Signup Screen -->
+            <div id="signup-screen" class="hidden">
+                <div>
+                    <h2 class="mt-6 text-center text-3xl font-extrabold text-gray-900">Create a new account</h2>
+                </div>
+                <form id="signup-form" class="mt-8 space-y-6">
+                     <div class="rounded-md shadow-sm -space-y-px">
+                        <div>
+                            <input id="signup-email" name="email" type="email" autocomplete="email" required class="appearance-none rounded-none relative block w-full px-3 py-3 border border-gray-300 placeholder-gray-500 text-gray-900 rounded-t-md focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 focus:z-10 sm:text-sm" placeholder="Email address">
+                        </div>
+                        <div>
+                            <input id="signup-password" name="password" type="password" required class="appearance-none rounded-none relative block w-full px-3 py-3 border border-gray-300 placeholder-gray-500 text-gray-900 rounded-b-md focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 focus:z-10 sm:text-sm" placeholder="Password">
+                        </div>
+                    </div>
+                    <div>
+                        <button type="submit" class="group relative w-full flex justify-center py-3 px-4 border border-transparent text-sm font-medium rounded-md text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500">Sign up</button>
+                    </div>
+                </form>
+                 <p class="mt-2 text-center text-sm text-gray-600">
+                    Already have an account? <a href="#" id="show-login" class="font-medium text-indigo-600 hover:text-indigo-500">Sign in</a>
+                </p>
+            </div>
+        </div>
+    </div>
+
+
+    <script>
+    document.addEventListener('DOMContentLoaded', () => {
+        // --- SUPABASE INITIALIZATION ---
+        const supabaseUrl = "https://khhtxhfrrvsstmzqmuvs.supabase.co";
+        const supabaseKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtoaHR4aGZycnZzc3RtenFtdXZzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTk3NDE2ODMsImV4cCI6MjA3NTMxNzY4M30.mCKyPBLh8v1p-mi9eQLF0uYduo1wufkDKPuckRG4q7A";
+        const supabaseClient = supabase.createClient(supabaseUrl, supabaseKey);
+
+        // --- DOM ELEMENT REFERENCES ---
+        const appContainer = document.getElementById('app-container');
+        const authContainer = document.getElementById('auth-container');
+        const mainContent = document.getElementById('main-content');
+        const userEmailEl = document.getElementById('user-email');
+        const loader = document.getElementById('loader');
+        
+        const loginScreen = document.getElementById('login-screen');
+        const signupScreen = document.getElementById('signup-screen');
+
+        const screens = document.querySelectorAll('.app-screen');
+        const navLinks = document.querySelectorAll('.nav-link');
+
+        // --- APP STATE ---
+        let categoryPieChartInstance = null;
+        let dailyTrendLineChartInstance = null;
+        let filteredReportData = [];
+        let chartDate = new Date(); // State for the review screen date
+
+        // --- UTILITY FUNCTIONS ---
+        const showLoader = () => loader.classList.remove('hidden');
+        const hideLoader = () => loader.classList.add('hidden');
+
+        const showToast = (message, type = 'success') => {
+            const toast = document.getElementById('toast');
+            toast.textContent = message;
+            toast.className = 'show';
+            toast.classList.add(type);
+            setTimeout(() => {
+                toast.className = toast.className.replace('show', '');
+            }, 3000);
+        };
+
+        // --- APP NAVIGATION ---
+        const showScreen = (screenId) => {
+            screens.forEach(screen => {
+                screen.classList.add('hidden');
+            });
+            document.getElementById(screenId).classList.remove('hidden');
+
+            navLinks.forEach(link => {
+                link.classList.remove('active');
+                if (link.dataset.screen === screenId) {
+                    link.classList.add('active');
+                }
+            });
+            
+            // Fetch data for the specific screen
+            if (screenId === 'dashboard-screen') updateDashboard();
+            if (screenId === 'review-screen') renderCharts(); // Call with no args to default to current month
+        };
+
+        navLinks.forEach(link => {
+            link.addEventListener('click', () => {
+                showScreen(link.dataset.screen);
+            });
+        });
+
+        // --- AUTHENTICATION ---
+        const setupAuthListeners = () => {
+            document.getElementById('show-signup').addEventListener('click', (e) => {
+                e.preventDefault();
+                loginScreen.classList.add('hidden');
+                signupScreen.classList.remove('hidden');
+            });
+
+            document.getElementById('show-login').addEventListener('click', (e) => {
+                e.preventDefault();
+                signupScreen.classList.add('hidden');
+                loginScreen.classList.remove('hidden');
+            });
+
+            document.getElementById('login-form').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                showLoader();
+                const email = document.getElementById('login-email').value;
+                const password = document.getElementById('login-password').value;
+                const { error } = await supabaseClient.auth.signInWithPassword({ email, password });
+                hideLoader();
+                if (error) {
+                    showToast(error.message, 'error');
+                } else {
+                    showToast('Logged in successfully!');
+                    initializeApp();
+                }
+            });
+
+            document.getElementById('signup-form').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                showLoader();
+                const email = document.getElementById('signup-email').value;
+                const password = document.getElementById('signup-password').value;
+                const { error } = await supabaseClient.auth.signUp({ email, password });
+                hideLoader();
+                if (error) {
+                    showToast(error.message, 'error');
+                } else {
+                    showToast('Signup successful! Please check your email for verification.');
+                }
+            });
+
+            document.getElementById('logout-button').addEventListener('click', async () => {
+                showLoader();
+                await supabaseClient.auth.signOut();
+                hideLoader();
+                appContainer.classList.add('hidden');
+                authContainer.classList.remove('hidden');
+                showToast('You have been logged out.');
+            });
+        };
+
+        // --- CORE APP LOGIC ---
+        const initializeApp = async () => {
+            const { data: { session } } = await supabaseClient.auth.getSession();
+            if (session) {
+                authContainer.classList.add('hidden');
+                appContainer.classList.remove('hidden');
+                userEmailEl.textContent = session.user.email;
+                showScreen('dashboard-screen');
+                setupAppEventListeners();
+            } else {
+                authContainer.classList.remove('hidden');
+                appContainer.classList.add('hidden');
+            }
+        };
+        
+        const getUser = async () => {
+            const { data: { user } } = await supabaseClient.auth.getUser();
+            return user;
+        };
+
+        // --- DASHBOARD ---
+        const updateDashboard = async () => {
+            showLoader();
+            const user = await getUser();
+            if (!user) {
+                hideLoader();
+                return;
+            }
+            
+            const now = new Date();
+            const firstDay = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
+            const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().slice(0, 10);
+
+            const { data, error } = await supabaseClient
+                .from('expenxer_table')
+                .select('category, amount')
+                .eq('user_id', user.id)
+                .gte('date', firstDay)
+                .lte('date', lastDay);
+
+            if (error) {
+                showToast('Error fetching dashboard data.', 'error');
+                console.error(error);
+                hideLoader();
+                return;
+            }
+
+            const totalSpend = data.reduce((sum, item) => sum + item.amount, 0);
+            const transactionCount = data.length;
+
+            const categoryTotals = data.reduce((acc, item) => {
+                acc[item.category] = (acc[item.category] || 0) + item.amount;
+                return acc;
+            }, {});
+
+            const topCategory = Object.keys(categoryTotals).length > 0 
+                ? Object.entries(categoryTotals).sort((a, b) => b[1] - a[1])[0][0] 
+                : '-';
+            
+            document.getElementById('total-spend').textContent = `${totalSpend.toFixed(2)}`;
+            document.getElementById('transaction-count').textContent = transactionCount;
+            document.getElementById('top-category').textContent = topCategory.charAt(0).toUpperCase() + topCategory.slice(1);
+            
+            hideLoader();
+        };
+
+        // --- ADD EXPENSE ---
+        const setupAddExpenseForm = () => {
+             document.getElementById('date').valueAsDate = new Date(); // Set default date to today
+             document.getElementById('add-expense-form').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                showLoader();
+                const user = await getUser();
+                if (!user) {
+                    hideLoader();
+                    showToast('You must be logged in to add an expense.', 'error');
+                    return;
+                }
+                
+                const form = e.target;
+                const expenseData = {
+                    user_id: user.id,
+                    category: form.category.value,
+                    amount: parseFloat(form.amount.value),
+                    date: form.date.value,
+                    description: form.description.value,
+                };
+                
+                const { error } = await supabaseClient.from('expenxer_table').insert([expenseData]);
+                
+                hideLoader();
+                if (error) {
+                    showToast(`Error: ${error.message}`, 'error');
+                } else {
+                    showToast('Expense added successfully!');
+                    form.reset();
+                    document.getElementById('date').valueAsDate = new Date();
+                    showScreen('dashboard-screen');
+                }
+             });
+        };
+
+        // --- REVIEW/ANALYTICS ---
+        const setupReviewScreen = () => {
+            document.getElementById('prev-month-btn').addEventListener('click', () => {
+                chartDate.setMonth(chartDate.getMonth() - 1);
+                renderCharts(chartDate.getFullYear(), chartDate.getMonth());
+            });
+
+            document.getElementById('next-month-btn').addEventListener('click', () => {
+                chartDate.setMonth(chartDate.getMonth() + 1);
+                renderCharts(chartDate.getFullYear(), chartDate.getMonth());
+            });
+        };
+
+        const renderCharts = async (year, month) => {
+            showLoader();
+
+            const now = new Date();
+            // Default to current month and year if not provided
+            if (year === undefined) year = now.getFullYear();
+            if (month === undefined) month = now.getMonth();
+
+            chartDate = new Date(year, month);
+
+            const firstDay = new Date(year, month, 1).toISOString().slice(0, 10);
+            const lastDay = new Date(year, month + 1, 0).toISOString().slice(0, 10);
+
+            // Update UI display for the current month/year
+            const monthYearStr = chartDate.toLocaleString('default', { month: 'long', year: 'numeric' });
+            document.getElementById('current-month-year').textContent = monthYearStr;
+
+            // Disable/Enable the "Next" button
+            const nextMonthBtn = document.getElementById('next-month-btn');
+            if (chartDate.getFullYear() >= now.getFullYear() && chartDate.getMonth() >= now.getMonth()) {
+                nextMonthBtn.disabled = true;
+                nextMonthBtn.classList.add('opacity-50', 'cursor-not-allowed');
+            } else {
+                nextMonthBtn.disabled = false;
+                nextMonthBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+            }
+
+            const user = await getUser();
+            if (!user) { hideLoader(); return; }
+
+            const { data, error } = await supabaseClient
+                .from('expenxer_table')
+                .select('category, amount, date')
+                .eq('user_id', user.id)
+                .gte('date', firstDay)
+                .lte('date', lastDay);
+
+            if (error) {
+                showToast('Error fetching chart data.', 'error');
+                hideLoader();
+                return;
+            }
+            
+            // Clear previous charts and show message if no data
+            if (categoryPieChartInstance) categoryPieChartInstance.destroy();
+            if (dailyTrendLineChartInstance) dailyTrendLineChartInstance.destroy();
+
+            if (data.length === 0) {
+                const pieCtx = document.getElementById('category-pie-chart').getContext('2d');
+                const lineCtx = document.getElementById('daily-trend-line-chart').getContext('2d');
+                pieCtx.clearRect(0, 0, pieCtx.canvas.width, pieCtx.canvas.height);
+                lineCtx.clearRect(0, 0, lineCtx.canvas.width, lineCtx.canvas.height);
+                pieCtx.font = "16px Inter";
+                pieCtx.fillStyle = "#6b7280";
+                pieCtx.textAlign = "center";
+                pieCtx.fillText("No data for this month", pieCtx.canvas.width / 2, pieCtx.canvas.height / 2);
+                lineCtx.font = "16px Inter";
+                lineCtx.fillStyle = "#6b7280";
+                lineCtx.textAlign = "center";
+                lineCtx.fillText("No data for this month", lineCtx.canvas.width / 2, lineCtx.canvas.height / 2);
+                hideLoader();
+                return;
+            }
+            
+            // 1. Category Pie Chart Data
+            const categoryData = data.reduce((acc, { category, amount }) => {
+                acc[category] = (acc[category] || 0) + amount;
+                return acc;
+            }, {});
+
+            const pieCtx = document.getElementById('category-pie-chart').getContext('2d');
+            categoryPieChartInstance = new Chart(pieCtx, {
+                type: 'pie',
+                data: {
+                    labels: Object.keys(categoryData),
+                    datasets: [{
+                        label: 'Expenses by Category',
+                        data: Object.values(categoryData),
+                        backgroundColor: ['#4f46e5', '#ec4899', '#22c55e', '#f97316', '#3b82f6', '#eab308', '#8b5cf6'],
+                        hoverOffset: 4
+                    }]
+                },
+                options: { responsive: true, maintainAspectRatio: false }
+            });
+
+            // 2. Daily Trend Line Chart Data
+            const dailyData = data.reduce((acc, { date, amount }) => {
+                const day = date.split('T')[0];
+                acc[day] = (acc[day] || 0) + amount;
+                return acc;
+            }, {});
+            
+            const sortedDates = Object.keys(dailyData).sort((a,b) => new Date(a) - new Date(b));
+            const sortedAmounts = sortedDates.map(date => dailyData[date]);
+
+            const lineCtx = document.getElementById('daily-trend-line-chart').getContext('2d');
+            dailyTrendLineChartInstance = new Chart(lineCtx, {
+                type: 'line',
+                data: {
+                    labels: sortedDates,
+                    datasets: [{
+                        label: 'Daily Expenses',
+                        data: sortedAmounts,
+                        fill: false,
+                        borderColor: '#4f46e5',
+                        tension: 0.1
+                    }]
+                },
+                options: { responsive: true, maintainAspectRatio: false }
+            });
+
+            hideLoader();
+        };
+
+        // --- REPORTS ---
+        const setupReportsScreen = () => {
+            document.getElementById('to-date').valueAsDate = new Date();
+            const fromDate = new Date();
+            fromDate.setDate(1); // Default to first day of the month
+            document.getElementById('from-date').valueAsDate = fromDate;
+
+            document.getElementById('filter-report-btn').addEventListener('click', async () => {
+                showLoader();
+                const user = await getUser();
+                if (!user) { hideLoader(); return; }
+
+                const from = document.getElementById('from-date').value;
+                const to = document.getElementById('to-date').value;
+                if (!from || !to) {
+                    showToast('Please select both a "From" and "To" date.', 'error');
+                    hideLoader();
+                    return;
+                }
+                
+                const { data, error } = await supabaseClient
+                    .from('expenxer_table')
+                    .select('*')
+                    .eq('user_id', user.id)
+                    .gte('date', from)
+                    .lte('date', to)
+                    .order('date', { ascending: false });
+                
+                if (error) {
+                    showToast('Error fetching report data.', 'error');
+                    hideLoader();
+                    return;
+                }
+                
+                filteredReportData = data;
+                renderReport(data);
+                hideLoader();
+            });
+            
+            document.getElementById('download-pdf-btn').addEventListener('click', () => {
+                const element = document.getElementById('report-content');
+                const from = document.getElementById('from-date').value;
+                const to = document.getElementById('to-date').value;
+                const opt = {
+                    margin:       0.5,
+                    filename:     `Expense_Report_${from}_to_${to}.pdf`,
+                    image:        { type: 'jpeg', quality: 0.98 },
+                    html2canvas:  { scale: 2 },
+                    jsPDF:        { unit: 'in', format: 'letter', orientation: 'portrait' }
+                };
+                
+                // Add class for PDF styling, then generate PDF, then remove class
+                element.classList.add('pdf-export');
+                html2pdf().set(opt).from(element).save().then(() => {
+                    element.classList.remove('pdf-export');
+                });
+            });
+
+            document.getElementById('download-csv-btn').addEventListener('click', () => {
+                downloadReportAsCSV(filteredReportData);
+            });
+        };
+
+        const downloadReportAsCSV = (data) => {
+            if (!data || data.length === 0) {
+                showToast('No data to download.', 'error');
+                return;
+            }
+            const headers = ['Date', 'Category', 'Amount', 'Description'];
+            const csvRows = [headers.join(',')];
+
+            for (const item of data) {
+                const values = [
+                    item.date,
+                    item.category,
+                    item.amount,
+                    `"${item.description ? item.description.replace(/"/g, '""') : ''}"`
+                ];
+                csvRows.push(values.join(','));
+            }
+
+            const csvString = csvRows.join('\r\n');
+            const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
+            const from = document.getElementById('from-date').value;
+            const to = document.getElementById('to-date').value;
+            const filename = `Expense_Report_${from}_to_${to}.csv`;
+            const link = document.createElement("a");
+            
+            const url = URL.createObjectURL(blob);
+            link.setAttribute("href", url);
+            link.setAttribute("download", filename);
+            link.style.visibility = 'hidden';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        };
+
+        const renderReport = (data) => {
+            const reportContent = document.getElementById('report-content');
+            const downloadPdfBtn = document.getElementById('download-pdf-btn');
+            const downloadCsvBtn = document.getElementById('download-csv-btn');
+
+            if (data.length === 0) {
+                reportContent.innerHTML = `<p class="text-gray-500 text-center">No expenses found for the selected date range.</p>`;
+                downloadPdfBtn.classList.add('hidden');
+                downloadCsvBtn.classList.add('hidden');
+                return;
+            }
+
+            const groupedByDay = data.reduce((acc, item) => {
+                const day = item.date;
+                if (!acc[day]) acc[day] = [];
+                acc[day].push(item);
+                return acc;
+            }, {});
+
+            let html = '<div class="space-y-6">';
+            let grandTotal = 0;
+
+            for (const day in groupedByDay) {
+                const dayTotal = groupedByDay[day].reduce((sum, item) => sum + item.amount, 0);
+                grandTotal += dayTotal;
+                
+                html += `
+                    <div class="border-b pb-4">
+                        <div class="flex justify-between items-center mb-2">
+                            <h4 class="text-lg font-bold">${new Date(day).toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</h4>
+                            <span class="font-bold text-lg text-indigo-600">Day Total: ${dayTotal.toFixed(2)}</span>
+                        </div>
+                        <ul class="divide-y divide-gray-200">`;
+                
+                groupedByDay[day].forEach(item => {
+                    html += `
+                        <li class="py-2 flex justify-between items-start">
+                           <div>
+                                <p class="font-semibold capitalize">${item.category}</p>
+                                <p class="text-sm text-gray-500">${item.description || ''}</p>
+                           </div>
+                           <span class="text-gray-800 font-medium">${item.amount.toFixed(2)}</span>
+                        </li>`;
+                });
+
+                html += `</ul></div>`;
+            }
+
+            html += `
+                <div class="text-right mt-6 pt-4 border-t-2 border-gray-300">
+                    <h3 class="text-2xl font-bold">Grand Total: <span class="text-indigo-700">${grandTotal.toFixed(2)}</span></h3>
+                </div>
+            </div>`;
+
+            reportContent.innerHTML = html;
+            downloadPdfBtn.classList.remove('hidden');
+            downloadCsvBtn.classList.remove('hidden');
+        };
+
+        // --- EVENT LISTENER SETUP ---
+        const setupAppEventListeners = () => {
+            setupAddExpenseForm();
+            setupReviewScreen();
+            setupReportsScreen();
+        };
+
+        // --- INITIAL LOAD ---
+        setupAuthListeners();
+        initializeApp();
+    });
+    </script>
+</body>
+</html>
+
